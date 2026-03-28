@@ -1,0 +1,820 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>RISC-V Processor Simulator</title>
+    <meta name="description" content="Simulate and compare Single-Cycle vs 5-Stage Pipelined RISC-V processors">
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700&family=JetBrains+Mono:wght@400;500&display=swap" rel="stylesheet">
+    <style>
+        /* ============================================================
+           ROOT VARIABLES & RESET
+           ============================================================ */
+        :root {
+            --bg-primary: #0f0f0f;
+            --bg-secondary: #1a1a1a;
+            --bg-card: #181818;
+            --bg-card-hover: #222222;
+            --bg-input: #111111;
+            --border: #2a2a2a;
+            --border-glow: #10b981;
+            --text-primary: #f0f0f0;
+            --text-secondary: #a0a0a0;
+            --text-muted: #666666;
+            --accent-blue: #34d399;
+            --accent-cyan: #2dd4bf;
+            --accent-purple: #f472b6;
+            --accent-green: #4ade80;
+            --accent-amber: #fbbf24;
+            --accent-red: #f87171;
+            --gradient-1: linear-gradient(135deg, #10b981, #06b6d4);
+            --gradient-2: linear-gradient(135deg, #f59e0b, #f472b6);
+            --shadow-glow: 0 0 30px rgba(16, 185, 129, 0.15);
+            --radius: 12px;
+            --radius-sm: 8px;
+            --transition: all 0.3s cubic-bezier(0.4, 0, 0.2, 1);
+        }
+
+        * { margin: 0; padding: 0; box-sizing: border-box; }
+
+        body {
+            font-family: 'Inter', -apple-system, sans-serif;
+            background: var(--bg-primary);
+            color: var(--text-primary);
+            min-height: 100vh;
+            line-height: 1.6;
+            background-image:
+                radial-gradient(ellipse at 10% 0%, rgba(16,185,129,0.06) 0%, transparent 50%),
+                radial-gradient(ellipse at 90% 100%, rgba(244,114,182,0.04) 0%, transparent 50%);
+        }
+
+        /* ============================================================
+           HEADER
+           ============================================================ */
+        .header {
+            background: linear-gradient(180deg, rgba(16,185,129,0.07) 0%, transparent 100%);
+            border-bottom: 1px solid var(--border);
+            padding: 1.5rem 2rem;
+            text-align: center;
+            position: relative;
+        }
+        .header::before {
+            content: '';
+            position: absolute;
+            bottom: 0; left: 50%;
+            transform: translateX(-50%);
+            width: 200px; height: 2px;
+            background: var(--gradient-1);
+            border-radius: 2px;
+        }
+        .header h1 {
+            font-size: 1.6rem;
+            font-weight: 700;
+            background: var(--gradient-1);
+            -webkit-background-clip: text;
+            -webkit-text-fill-color: transparent;
+            background-clip: text;
+            letter-spacing: -0.5px;
+        }
+        .header p {
+            color: var(--text-secondary);
+            font-size: 0.85rem;
+            margin-top: 0.3rem;
+        }
+
+        /* ============================================================
+           LAYOUT
+           ============================================================ */
+        .container {
+            max-width: 1400px;
+            margin: 0 auto;
+            padding: 1.5rem;
+        }
+        .input-section {
+            display: grid;
+            grid-template-columns: 1fr 340px;
+            gap: 1.5rem;
+            margin-bottom: 1.5rem;
+        }
+
+        /* ============================================================
+           CARDS
+           ============================================================ */
+        .card {
+            background: var(--bg-card);
+            border: 1px solid var(--border);
+            border-radius: var(--radius);
+            padding: 1.25rem;
+            transition: var(--transition);
+        }
+        .card:hover { border-color: rgba(16,185,129,0.3); }
+        .card-title {
+            font-size: 0.75rem;
+            font-weight: 600;
+            text-transform: uppercase;
+            letter-spacing: 1.2px;
+            color: var(--accent-cyan);
+            margin-bottom: 1rem;
+            display: flex; align-items: center; gap: 0.5rem;
+        }
+        .card-title .icon {
+            width: 18px; height: 18px;
+            display: inline-flex; align-items: center; justify-content: center;
+            background: rgba(16,185,129,0.15);
+            border-radius: 4px;
+            font-size: 0.7rem;
+        }
+
+        /* ============================================================
+           CODE EDITOR
+           ============================================================ */
+        .code-editor {
+            font-family: 'JetBrains Mono', monospace;
+            font-size: 0.82rem;
+            line-height: 1.8;
+            background: var(--bg-input);
+            border: 1px solid var(--border);
+            border-radius: var(--radius-sm);
+            padding: 1rem;
+            color: var(--text-primary);
+            width: 100%;
+            min-height: 320px;
+            resize: vertical;
+            outline: none;
+            transition: var(--transition);
+            tab-size: 4;
+        }
+        .code-editor:focus {
+            border-color: var(--accent-blue);
+            box-shadow: 0 0 0 3px rgba(16,185,129,0.15);
+        }
+        .code-editor::placeholder { color: var(--text-muted); }
+
+        /* ============================================================
+           SIDEBAR INPUTS
+           ============================================================ */
+        .sidebar { display: flex; flex-direction: column; gap: 1.5rem; }
+
+        .mem-row {
+            display: grid;
+            grid-template-columns: 1fr 1fr auto;
+            gap: 0.5rem;
+            align-items: center;
+            margin-bottom: 0.5rem;
+        }
+        .mem-row input {
+            font-family: 'JetBrains Mono', monospace;
+            font-size: 0.8rem;
+            background: var(--bg-input);
+            border: 1px solid var(--border);
+            border-radius: 6px;
+            padding: 0.5rem 0.7rem;
+            color: var(--text-primary);
+            outline: none;
+            width: 100%;
+            transition: var(--transition);
+        }
+        .mem-row input:focus {
+            border-color: var(--accent-blue);
+            box-shadow: 0 0 0 2px rgba(16,185,129,0.12);
+        }
+        .mem-row input::placeholder { color: var(--text-muted); }
+        .mem-labels {
+            display: grid;
+            grid-template-columns: 1fr 1fr auto;
+            gap: 0.5rem;
+            margin-bottom: 0.4rem;
+        }
+        .mem-labels span {
+            font-size: 0.7rem;
+            color: var(--text-muted);
+            text-transform: uppercase;
+            letter-spacing: 0.5px;
+        }
+
+        .btn-icon {
+            width: 30px; height: 30px;
+            border: 1px solid var(--border);
+            background: var(--bg-input);
+            color: var(--text-muted);
+            border-radius: 6px;
+            cursor: pointer;
+            display: flex; align-items: center; justify-content: center;
+            font-size: 1rem;
+            transition: var(--transition);
+        }
+        .btn-icon:hover { border-color: var(--accent-red); color: var(--accent-red); }
+        .btn-add {
+            width: 100%;
+            padding: 0.4rem;
+            background: transparent;
+            border: 1px dashed var(--border);
+            color: var(--text-muted);
+            border-radius: 6px;
+            cursor: pointer;
+            font-size: 0.75rem;
+            font-family: 'Inter', sans-serif;
+            transition: var(--transition);
+        }
+        .btn-add:hover { border-color: var(--accent-blue); color: var(--accent-blue); }
+
+        .clock-inputs {
+            display: grid;
+            grid-template-columns: 1fr 1fr;
+            gap: 0.75rem;
+        }
+        .clock-group label {
+            display: block;
+            font-size: 0.7rem;
+            color: var(--text-muted);
+            text-transform: uppercase;
+            letter-spacing: 0.5px;
+            margin-bottom: 0.3rem;
+        }
+        .clock-group input {
+            font-family: 'JetBrains Mono', monospace;
+            font-size: 0.8rem;
+            background: var(--bg-input);
+            border: 1px solid var(--border);
+            border-radius: 6px;
+            padding: 0.5rem 0.7rem;
+            color: var(--text-primary);
+            outline: none;
+            width: 100%;
+            transition: var(--transition);
+        }
+        .clock-group input:focus {
+            border-color: var(--accent-blue);
+            box-shadow: 0 0 0 2px rgba(16,185,129,0.12);
+        }
+
+        /* ============================================================
+           SIMULATE BUTTON
+           ============================================================ */
+        .btn-simulate {
+            width: 100%;
+            padding: 0.85rem 2rem;
+            background: var(--gradient-1);
+            border: none;
+            border-radius: var(--radius-sm);
+            color: white;
+            font-family: 'Inter', sans-serif;
+            font-size: 0.9rem;
+            font-weight: 600;
+            cursor: pointer;
+            letter-spacing: 0.3px;
+            transition: var(--transition);
+            position: relative;
+            overflow: hidden;
+        }
+        .btn-simulate:hover {
+            transform: translateY(-1px);
+            box-shadow: 0 8px 25px rgba(16,185,129,0.35);
+        }
+        .btn-simulate:active { transform: translateY(0); }
+        .btn-simulate:disabled {
+            opacity: 0.6;
+            cursor: not-allowed;
+            transform: none;
+        }
+        .btn-simulate .spinner {
+            display: none;
+            width: 16px; height: 16px;
+            border: 2px solid rgba(255,255,255,0.3);
+            border-top-color: white;
+            border-radius: 50%;
+            animation: spin 0.6s linear infinite;
+            margin-right: 0.5rem;
+        }
+        .btn-simulate.loading .spinner { display: inline-block; }
+        .btn-simulate.loading .btn-text { opacity: 0.7; }
+        @keyframes spin { to { transform: rotate(360deg); } }
+
+        /* ============================================================
+           RESULTS SECTION
+           ============================================================ */
+        #results { display: none; }
+        #results.visible { display: block; animation: fadeIn 0.5s ease; }
+        @keyframes fadeIn { from { opacity: 0; transform: translateY(10px); } to { opacity: 1; transform: translateY(0); } }
+
+        .results-title {
+            font-size: 1.1rem;
+            font-weight: 600;
+            margin-bottom: 1.25rem;
+            color: var(--text-primary);
+            display: flex; align-items: center; gap: 0.5rem;
+        }
+        .results-title::before {
+            content: '';
+            width: 4px; height: 20px;
+            background: var(--gradient-1);
+            border-radius: 2px;
+        }
+
+        /* Stats bar */
+        .stats-bar {
+            display: grid;
+            grid-template-columns: repeat(auto-fit, minmax(180px, 1fr));
+            gap: 1rem;
+            margin-bottom: 1.5rem;
+        }
+        .stat-card {
+            background: var(--bg-card);
+            border: 1px solid var(--border);
+            border-radius: var(--radius);
+            padding: 1rem 1.25rem;
+            text-align: center;
+            transition: var(--transition);
+        }
+        .stat-card:hover { border-color: rgba(16,185,129,0.3); transform: translateY(-2px); }
+        .stat-card .stat-label {
+            font-size: 0.65rem;
+            text-transform: uppercase;
+            letter-spacing: 1px;
+            color: var(--text-muted);
+            margin-bottom: 0.4rem;
+        }
+        .stat-card .stat-value {
+            font-size: 1.5rem;
+            font-weight: 700;
+            font-family: 'JetBrains Mono', monospace;
+        }
+        .stat-card .stat-sub {
+            font-size: 0.7rem;
+            color: var(--text-muted);
+            margin-top: 0.2rem;
+        }
+        .stat-card.blue .stat-value { color: var(--accent-blue); }
+        .stat-card.cyan .stat-value { color: var(--accent-cyan); }
+        .stat-card.purple .stat-value { color: var(--accent-purple); }
+        .stat-card.green .stat-value { color: var(--accent-green); }
+        .stat-card.amber .stat-value { color: var(--accent-amber); }
+
+        /* Tabs */
+        .tabs {
+            display: flex;
+            gap: 0.25rem;
+            margin-bottom: 1rem;
+            border-bottom: 1px solid var(--border);
+            padding-bottom: 0;
+        }
+        .tab-btn {
+            padding: 0.6rem 1.2rem;
+            background: transparent;
+            border: none;
+            color: var(--text-muted);
+            font-family: 'Inter', sans-serif;
+            font-size: 0.8rem;
+            font-weight: 500;
+            cursor: pointer;
+            border-bottom: 2px solid transparent;
+            transition: var(--transition);
+            margin-bottom: -1px;
+        }
+        .tab-btn:hover { color: var(--text-secondary); }
+        .tab-btn.active {
+            color: var(--accent-blue);
+            border-bottom-color: var(--accent-blue);
+        }
+        .tab-content { display: none; }
+        .tab-content.active { display: block; animation: fadeIn 0.3s ease; }
+
+        /* Tables */
+        .result-table {
+            width: 100%;
+            border-collapse: collapse;
+            font-size: 0.8rem;
+        }
+        .result-table th {
+            text-align: left;
+            padding: 0.7rem 1rem;
+            font-size: 0.7rem;
+            text-transform: uppercase;
+            letter-spacing: 0.8px;
+            color: var(--text-muted);
+            border-bottom: 1px solid var(--border);
+            font-weight: 600;
+        }
+        .result-table td {
+            padding: 0.6rem 1rem;
+            border-bottom: 1px solid rgba(42,42,42,0.5);
+            font-family: 'JetBrains Mono', monospace;
+            font-size: 0.78rem;
+        }
+        .result-table tr:hover td { background: rgba(16,185,129,0.04); }
+        .result-table .match-yes { color: var(--accent-green); }
+        .result-table .match-no { color: var(--accent-red); }
+        .result-table .note-cell {
+            color: var(--accent-amber);
+            font-weight: 500;
+        }
+
+        /* Performance table */
+        .perf-table {
+            width: 100%;
+            border-collapse: collapse;
+            font-size: 0.82rem;
+        }
+        .perf-table th {
+            text-align: left;
+            padding: 0.75rem 1rem;
+            font-size: 0.7rem;
+            text-transform: uppercase;
+            letter-spacing: 0.8px;
+            color: var(--text-muted);
+            border-bottom: 2px solid var(--border);
+            font-weight: 600;
+        }
+        .perf-table th:not(:first-child) { text-align: center; }
+        .perf-table td {
+            padding: 0.7rem 1rem;
+            border-bottom: 1px solid rgba(42,42,42,0.5);
+        }
+        .perf-table td:not(:first-child) {
+            text-align: center;
+            font-family: 'JetBrains Mono', monospace;
+            font-weight: 500;
+        }
+        .perf-table tr:hover td { background: rgba(16,185,129,0.04); }
+        .perf-table .metric-name { color: var(--text-secondary); }
+        .perf-table .sc-val { color: var(--accent-blue); }
+        .perf-table .pl-val { color: var(--accent-purple); }
+        .perf-table tr.highlight td {
+            border-top: 2px solid var(--border);
+            font-weight: 700;
+            font-size: 0.9rem;
+        }
+        .perf-table tr.highlight .sc-val { color: var(--accent-cyan); }
+        .perf-table tr.highlight .pl-val { color: var(--accent-green); }
+
+        /* Pipeline diagram */
+        .pipeline-table td, .pipeline-table th {
+            white-space: nowrap;
+            max-width: 200px;
+            overflow: hidden;
+            text-overflow: ellipsis;
+        }
+
+        /* Error toast */
+        .error-banner {
+            background: rgba(248,113,113,0.1);
+            border: 1px solid rgba(248,113,113,0.3);
+            border-radius: var(--radius-sm);
+            padding: 0.8rem 1.2rem;
+            color: var(--accent-red);
+            font-size: 0.85rem;
+            margin-bottom: 1rem;
+            display: none;
+        }
+        .error-banner.visible { display: block; animation: fadeIn 0.3s ease; }
+
+        /* Responsive */
+        @media (max-width: 900px) {
+            .input-section { grid-template-columns: 1fr; }
+            .stats-bar { grid-template-columns: repeat(2, 1fr); }
+        }
+        @media (max-width: 600px) {
+            .container { padding: 1rem; }
+            .stats-bar { grid-template-columns: 1fr; }
+        }
+    </style>
+</head>
+<body>
+
+<!-- ============ HEADER ============ -->
+<div class="header">
+    <h1>RISC-V Processor Simulator</h1>
+    <p>Compare Single-Cycle vs 5-Stage Pipelined architectures</p>
+</div>
+
+<div class="container">
+
+    <!-- ============ ERROR BANNER ============ -->
+    <div id="errorBanner" class="error-banner"></div>
+
+    <!-- ============ INPUT SECTION ============ -->
+    <div class="input-section">
+
+        <!-- Instruction Editor -->
+        <div class="card">
+            <div class="card-title"><span class="icon">&gt;</span> Instructions</div>
+            <textarea id="instructionEditor" class="code-editor" spellcheck="false"
+                placeholder="Enter RISC-V instructions, one per line...
+Example:
+lw   x1, 0(x0)
+add  x3, x1, x2
+sw   x3, 8(x0)
+beq  x1, x2, 8">lw   x1, 0(x0)
+lw   x2, 4(x0)
+add  x3, x1, x2
+sub  x4, x2, x1
+sw   x3, 8(x0)
+sw   x4, 12(x0)
+add  x5, x3, x4
+sub  x6, x3, x4
+beq  x4, x1, 8
+add  x7, x0, x0
+add  x8, x5, x6</textarea>
+        </div>
+
+        <!-- Sidebar: Memory + Clock + Button -->
+        <div class="sidebar">
+
+            <!-- Initial Memory -->
+            <div class="card">
+                <div class="card-title"><span class="icon">M</span> Initial Data Memory</div>
+                <div class="mem-labels">
+                    <span>Address</span>
+                    <span>Value</span>
+                    <span></span>
+                </div>
+                <div id="memoryRows">
+                    <div class="mem-row">
+                        <input type="number" value="0" placeholder="Addr">
+                        <input type="number" value="10" placeholder="Value">
+                        <button class="btn-icon" onclick="removeMemRow(this)" title="Remove">&times;</button>
+                    </div>
+                    <div class="mem-row">
+                        <input type="number" value="4" placeholder="Addr">
+                        <input type="number" value="20" placeholder="Value">
+                        <button class="btn-icon" onclick="removeMemRow(this)" title="Remove">&times;</button>
+                    </div>
+                </div>
+                <button class="btn-add" onclick="addMemRow()">+ Add Memory Entry</button>
+            </div>
+
+            <!-- Clock Speeds -->
+            <div class="card">
+                <div class="card-title"><span class="icon">~</span> Clock Configuration</div>
+                <div class="clock-inputs">
+                    <div class="clock-group">
+                        <label>Single-Cycle (GHz)</label>
+                        <input type="number" id="scClock" value="1.0" step="0.1" min="0.1">
+                    </div>
+                    <div class="clock-group">
+                        <label>Pipelined (GHz)</label>
+                        <input type="number" id="plClock" value="1.5" step="0.1" min="0.1">
+                    </div>
+                </div>
+            </div>
+
+            <!-- Simulate Button -->
+            <button id="simulateBtn" class="btn-simulate" onclick="runSimulation()">
+                <span class="spinner"></span>
+                <span class="btn-text">Run Simulation</span>
+            </button>
+
+        </div>
+    </div>
+
+    <!-- ============ RESULTS SECTION ============ -->
+    <div id="results">
+
+        <!-- Stats Bar -->
+        <div class="results-title">Performance Overview</div>
+        <div class="stats-bar" id="statsBar"></div>
+
+        <!-- Tabs -->
+        <div class="tabs">
+            <button class="tab-btn active" data-tab="tab-perf">Comparison Table</button>
+            <button class="tab-btn" data-tab="tab-sc">Single-Cycle Trace</button>
+            <button class="tab-btn" data-tab="tab-pl">Pipeline Diagram</button>
+            <button class="tab-btn" data-tab="tab-regs">Registers</button>
+            <button class="tab-btn" data-tab="tab-mem">Memory</button>
+        </div>
+
+        <!-- Tab: Performance -->
+        <div id="tab-perf" class="tab-content active">
+            <div class="card">
+                <table class="perf-table" id="perfTable"></table>
+            </div>
+        </div>
+
+        <!-- Tab: Single-Cycle Trace -->
+        <div id="tab-sc" class="tab-content">
+            <div class="card">
+                <table class="result-table" id="scTraceTable"></table>
+            </div>
+        </div>
+
+        <!-- Tab: Pipeline Diagram -->
+        <div id="tab-pl" class="tab-content">
+            <div class="card" style="overflow-x: auto;">
+                <table class="result-table pipeline-table" id="plTraceTable"></table>
+            </div>
+        </div>
+
+        <!-- Tab: Register Comparison -->
+        <div id="tab-regs" class="tab-content">
+            <div class="card">
+                <table class="result-table" id="regTable"></table>
+            </div>
+        </div>
+
+        <!-- Tab: Memory Comparison -->
+        <div id="tab-mem" class="tab-content">
+            <div class="card">
+                <table class="result-table" id="memTable"></table>
+            </div>
+        </div>
+
+    </div>
+</div>
+
+<!-- ============ JAVASCRIPT ============ -->
+<script>
+    // ── Tab switching ──
+    document.querySelectorAll('.tab-btn').forEach(btn => {
+        btn.addEventListener('click', () => {
+            document.querySelectorAll('.tab-btn').forEach(b => b.classList.remove('active'));
+            document.querySelectorAll('.tab-content').forEach(c => c.classList.remove('active'));
+            btn.classList.add('active');
+            document.getElementById(btn.dataset.tab).classList.add('active');
+        });
+    });
+
+    // ── Memory row helpers ──
+    function addMemRow() {
+        const container = document.getElementById('memoryRows');
+        const row = document.createElement('div');
+        row.className = 'mem-row';
+        row.innerHTML = `
+            <input type="number" placeholder="Addr">
+            <input type="number" placeholder="Value">
+            <button class="btn-icon" onclick="removeMemRow(this)" title="Remove">&times;</button>
+        `;
+        container.appendChild(row);
+    }
+
+    function removeMemRow(btn) {
+        btn.parentElement.remove();
+    }
+
+    // ── Collect inputs ──
+    function getInputs() {
+        // Instructions
+        const raw = document.getElementById('instructionEditor').value;
+        const instructions = raw.split('\n')
+            .map(l => l.trim())
+            .filter(l => l.length > 0 && !l.startsWith('#'));
+
+        // Memory
+        const memory = {};
+        document.querySelectorAll('#memoryRows .mem-row').forEach(row => {
+            const inputs = row.querySelectorAll('input');
+            const addr = inputs[0].value.trim();
+            const val  = inputs[1].value.trim();
+            if (addr !== '' && val !== '') {
+                memory[parseInt(addr)] = parseInt(val);
+            }
+        });
+
+        // Clock
+        const sc_clock = parseFloat(document.getElementById('scClock').value) || 1.0;
+        const pl_clock = parseFloat(document.getElementById('plClock').value) || 1.5;
+
+        return { instructions, memory, sc_clock, pl_clock };
+    }
+
+    // ── Run simulation ──
+    async function runSimulation() {
+        const btn = document.getElementById('simulateBtn');
+        const errorBanner = document.getElementById('errorBanner');
+        errorBanner.classList.remove('visible');
+
+        const inputs = getInputs();
+        if (inputs.instructions.length === 0) {
+            showError('Please enter at least one instruction.');
+            return;
+        }
+
+        // Loading state
+        btn.classList.add('loading');
+        btn.disabled = true;
+
+        try {
+            const resp = await fetch('/simulate', {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify(inputs),
+            });
+            const data = await resp.json();
+
+            if (data.error) {
+                showError(data.error);
+                return;
+            }
+
+            renderResults(data);
+            document.getElementById('results').classList.add('visible');
+            document.getElementById('results').scrollIntoView({ behavior: 'smooth', block: 'start' });
+
+        } catch (err) {
+            showError('Failed to connect to server: ' + err.message);
+        } finally {
+            btn.classList.remove('loading');
+            btn.disabled = false;
+        }
+    }
+
+    function showError(msg) {
+        const banner = document.getElementById('errorBanner');
+        banner.textContent = msg;
+        banner.classList.add('visible');
+    }
+
+    // ── Render results ──
+    function renderResults(data) {
+        const p = data.performance;
+
+        // Stats bar
+        document.getElementById('statsBar').innerHTML = `
+            <div class="stat-card blue">
+                <div class="stat-label">SC Cycles</div>
+                <div class="stat-value">${p.sc_cycles}</div>
+                <div class="stat-sub">CPI: ${p.sc_cpi}</div>
+            </div>
+            <div class="stat-card purple">
+                <div class="stat-label">PL Cycles</div>
+                <div class="stat-value">${p.pl_cycles}</div>
+                <div class="stat-sub">CPI: ${p.pl_cpi}</div>
+            </div>
+            <div class="stat-card amber">
+                <div class="stat-label">Stalls / Flushes</div>
+                <div class="stat-value">${p.pl_stalls} / ${p.pl_flushes}</div>
+                <div class="stat-sub">Data / Control hazards</div>
+            </div>
+            <div class="stat-card ${p.speedup >= 1 ? 'green' : 'amber'}">
+                <div class="stat-label">Speedup</div>
+                <div class="stat-value">${p.speedup}x</div>
+                <div class="stat-sub">${p.pl_time} ns vs ${p.sc_time} ns</div>
+            </div>
+        `;
+
+        // Performance table
+        document.getElementById('perfTable').innerHTML = `
+            <thead><tr><th>Metric</th><th>Single-Cycle</th><th>Pipelined</th></tr></thead>
+            <tbody>
+                <tr><td class="metric-name">Instructions Executed</td><td class="sc-val">${p.sc_instructions}</td><td class="pl-val">${p.pl_instructions}</td></tr>
+                <tr><td class="metric-name">Total Clock Cycles</td><td class="sc-val">${p.sc_cycles}</td><td class="pl-val">${p.pl_cycles}</td></tr>
+                <tr><td class="metric-name">CPI (Cycles Per Instruction)</td><td class="sc-val">${p.sc_cpi}</td><td class="pl-val">${p.pl_cpi}</td></tr>
+                <tr><td class="metric-name">Clock Rate</td><td class="sc-val">${p.sc_clock} GHz</td><td class="pl-val">${p.pl_clock} GHz</td></tr>
+                <tr><td class="metric-name">Clock Period</td><td class="sc-val">${p.sc_period} ns</td><td class="pl-val">${p.pl_period} ns</td></tr>
+                <tr><td class="metric-name">Total Execution Time</td><td class="sc-val">${p.sc_time} ns</td><td class="pl-val">${p.pl_time} ns</td></tr>
+                <tr><td class="metric-name">Stalls (Data Hazards)</td><td class="sc-val">N/A</td><td class="pl-val">${p.pl_stalls}</td></tr>
+                <tr><td class="metric-name">Flushes (Control Hazards)</td><td class="sc-val">N/A</td><td class="pl-val">${p.pl_flushes}</td></tr>
+                <tr class="highlight"><td class="metric-name">Pipelined Speedup</td><td class="sc-val" colspan="2" style="text-align:center; color: ${p.speedup >= 1 ? 'var(--accent-green)' : 'var(--accent-amber)'}; font-size:1.1rem;">${p.speedup}x</td></tr>
+            </tbody>
+        `;
+
+        // Single-cycle trace
+        let scHtml = '<thead><tr><th>#</th><th>Detail</th></tr></thead><tbody>';
+        data.sc_trace.forEach((line, i) => {
+            scHtml += `<tr><td>${i + 1}</td><td>${escapeHtml(line)}</td></tr>`;
+        });
+        scHtml += '</tbody>';
+        document.getElementById('scTraceTable').innerHTML = scHtml;
+
+        // Pipeline trace
+        let plHtml = '<thead><tr><th>Cycle</th><th>WB</th><th>MEM</th><th>EX</th><th>ID</th><th>Note</th></tr></thead><tbody>';
+        data.pl_trace.forEach(row => {
+            const noteClass = row.note ? 'note-cell' : '';
+            plHtml += `<tr>
+                <td>${row.cycle}</td>
+                <td>${escapeHtml(row.WB)}</td>
+                <td>${escapeHtml(row.MEM)}</td>
+                <td>${escapeHtml(row.EX)}</td>
+                <td>${escapeHtml(row.ID)}</td>
+                <td class="${noteClass}">${escapeHtml(row.note)}</td>
+            </tr>`;
+        });
+        plHtml += '</tbody>';
+        document.getElementById('plTraceTable').innerHTML = plHtml;
+
+        // Register comparison
+        let regHtml = '<thead><tr><th>Register</th><th>Single-Cycle</th><th>Pipelined</th><th>Match</th></tr></thead><tbody>';
+        data.reg_comparison.forEach(r => {
+            const cls = r.match ? 'match-yes' : 'match-no';
+            regHtml += `<tr><td>${r.register}</td><td>${r.sc_value}</td><td>${r.pl_value}</td><td class="${cls}">${r.match ? 'YES' : 'NO'}</td></tr>`;
+        });
+        regHtml += '</tbody>';
+        document.getElementById('regTable').innerHTML = regHtml;
+
+        // Memory comparison
+        let memHtml = '<thead><tr><th>Address</th><th>Single-Cycle</th><th>Pipelined</th><th>Match</th></tr></thead><tbody>';
+        data.mem_comparison.forEach(m => {
+            const cls = m.match ? 'match-yes' : 'match-no';
+            memHtml += `<tr><td>${m.address}</td><td>${m.sc_value}</td><td>${m.pl_value}</td><td class="${cls}">${m.match ? 'YES' : 'NO'}</td></tr>`;
+        });
+        memHtml += '</tbody>';
+        document.getElementById('memTable').innerHTML = memHtml;
+    }
+
+    function escapeHtml(str) {
+        if (!str) return '';
+        return str.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+    }
+</script>
+
+</body>
+</html>
